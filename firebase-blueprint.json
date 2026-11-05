@@ -1,0 +1,120 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User profile with preferences and risk parameters",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 256 },
+        "displayName": { "type": "string", "maxLength": 128 },
+        "accountTier": { "type": "string", "enum": ["institutional", "pro_quant", "standard"] },
+        "defaultLeverage": { "type": "number" },
+        "riskTolerance": { "type": "string", "enum": ["conservative", "moderate", "aggressive"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "TradeSimulation": {
+      "title": "TradeSimulation",
+      "description": "Monte Carlo trade execution simulation result saved by user",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "symbol": { "type": "string", "maxLength": 32 },
+        "assetClass": { "type": "string", "enum": ["EQUITY", "CRYPTO", "COMMODITY", "FOREX", "INDEX"] },
+        "setupType": { "type": "string", "maxLength": 64 },
+        "orderSizeUsd": { "type": "number" },
+        "leverage": { "type": "number" },
+        "entryPrice": { "type": "number" },
+        "stopLoss": { "type": "number" },
+        "takeProfit": { "type": "number" },
+        "iterations": { "type": "number" },
+        "expectedReturnPct": { "type": "number" },
+        "calibratedWinProb": { "type": "number" },
+        "var95Pct": { "type": "number" },
+        "cvar95Pct": { "type": "number" },
+        "maxDrawdownPct": { "type": "number" },
+        "sharpeRatio": { "type": "number" },
+        "kellyFraction": { "type": "number" },
+        "status": { "type": "string", "enum": ["EXECUTABLE", "HIGH_RISK_VETO", "SAVED_STUDY"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "symbol", "orderSizeUsd", "leverage", "entryPrice", "stopLoss", "takeProfit", "createdAt"]
+    },
+    "DecisionLog": {
+      "title": "DecisionLog",
+      "description": "Institutional trade committee audit log and decision journal",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "candidateId": { "type": "string", "maxLength": 128 },
+        "symbol": { "type": "string", "maxLength": 32 },
+        "action": { "type": "string", "enum": ["ALLOCATE", "VETO", "WATCHLIST", "PAPER_TRADE"] },
+        "allocationUsd": { "type": "number" },
+        "committeeNote": { "type": "string", "maxLength": 1024 },
+        "convictionScore": { "type": "number" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "symbol", "action", "timestamp"]
+    },
+    "ChatSession": {
+      "title": "ChatSession",
+      "description": "Institutional quant advisor chatbot conversation history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 256 },
+        "model": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "createdAt", "updatedAt"]
+    },
+    "StrategyPreset": {
+      "title": "StrategyPreset",
+      "description": "Version-controlled indicator combinations and multi-model ensemble weight presets",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 512 },
+        "version": { "type": "string", "maxLength": 32 },
+        "targetAssetClass": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["ACTIVE", "ARCHIVED", "CANDIDATE"] },
+        "indicatorConfig": { "type": "object" },
+        "ensembleWeights": { "type": "object" },
+        "versionHistory": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "version", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Private user profile"
+    },
+    "/simulations/{simulationId}": {
+      "schema": "TradeSimulation",
+      "description": "User saved Monte Carlo trade execution simulations"
+    },
+    "/decisions/{decisionId}": {
+      "schema": "DecisionLog",
+      "description": "User decision committee log and trade journal"
+    },
+    "/chat_sessions/{sessionId}": {
+      "schema": "ChatSession",
+      "description": "Quant advisor multi-turn AI chatbot session metadata"
+    },
+    "/strategies/{strategyId}": {
+      "schema": "StrategyPreset",
+      "description": "Version-controlled quant indicator combinations and ensemble strategy configurations"
+    }
+  }
+}

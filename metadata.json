@@ -1,0 +1,6 @@
+{
+  "name": "QuantForge - Institutional Market Analysis & Opportunity Engine",
+  "description": "Multi-stage quantitative opportunity discovery, ensemble forecasting, structural pattern vetting, catalyst intelligence, research-grade backtesting, and adversarial AI analysis across stocks and crypto.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

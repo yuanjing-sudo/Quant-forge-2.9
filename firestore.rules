@@ -1,0 +1,163 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Global Default-Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Validation helper for UserProfile
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'accountTier', 'defaultLeverage', 'riskTolerance', 'createdAt'])
+        && data.uid == request.auth.uid
+        && data.email is string && data.email.size() <= 256
+        && (data.displayName == null || (data.displayName is string && data.displayName.size() <= 128))
+        && (data.accountTier == null || data.accountTier in ['institutional', 'pro_quant', 'standard'])
+        && (data.defaultLeverage == null || (data.defaultLeverage is number && data.defaultLeverage >= 1 && data.defaultLeverage <= 100))
+        && (data.riskTolerance == null || data.riskTolerance in ['conservative', 'moderate', 'aggressive'])
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    // Validation helper for TradeSimulation
+    function isValidTradeSimulation(data) {
+      return data.keys().hasAll(['userId', 'symbol', 'orderSizeUsd', 'leverage', 'entryPrice', 'stopLoss', 'takeProfit', 'createdAt'])
+        && data.userId == request.auth.uid
+        && data.symbol is string && data.symbol.size() > 0 && data.symbol.size() <= 32
+        && data.orderSizeUsd is number && data.orderSizeUsd > 0 && data.orderSizeUsd <= 100000000
+        && data.leverage is number && data.leverage >= 1 && data.leverage <= 125
+        && data.entryPrice is number && data.entryPrice > 0
+        && data.stopLoss is number && data.stopLoss > 0
+        && data.takeProfit is number && data.takeProfit > 0
+        && (data.assetClass == null || data.assetClass in ['EQUITY', 'CRYPTO', 'COMMODITY', 'FOREX', 'INDEX'])
+        && (data.setupType == null || (data.setupType is string && data.setupType.size() <= 64))
+        && (data.expectedReturnPct == null || data.expectedReturnPct is number)
+        && (data.calibratedWinProb == null || data.calibratedWinProb is number)
+        && (data.var95Pct == null || data.var95Pct is number)
+        && (data.cvar95Pct == null || data.cvar95Pct is number)
+        && (data.maxDrawdownPct == null || data.maxDrawdownPct is number)
+        && (data.sharpeRatio == null || data.sharpeRatio is number)
+        && (data.kellyFraction == null || data.kellyFraction is number)
+        && (data.status == null || data.status in ['EXECUTABLE', 'HIGH_RISK_VETO', 'SAVED_STUDY'])
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    // Validation helper for DecisionLog
+    function isValidDecisionLog(data) {
+      return data.keys().hasAll(['userId', 'symbol', 'action', 'timestamp'])
+        && data.userId == request.auth.uid
+        && data.symbol is string && data.symbol.size() > 0 && data.symbol.size() <= 32
+        && data.action in ['ALLOCATE', 'VETO', 'WATCHLIST', 'PAPER_TRADE']
+        && (data.candidateId == null || (data.candidateId is string && data.candidateId.size() <= 128))
+        && (data.allocationUsd == null || data.allocationUsd is number)
+        && (data.committeeNote == null || (data.committeeNote is string && data.committeeNote.size() <= 1024))
+        && (data.convictionScore == null || data.convictionScore is number)
+        && data.timestamp is string && data.timestamp.size() <= 64;
+    }
+
+    // Validation helper for ChatSession
+    function isValidChatSession(data) {
+      return data.keys().hasAll(['userId', 'title', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 256
+        && (data.model == null || (data.model is string && data.model.size() <= 64))
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    // Validation helper for StrategyPreset (Strategy Vault)
+    function isValidStrategyPreset(data) {
+      return data.keys().hasAll(['userId', 'name', 'version', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 128
+        && data.version is string && data.version.size() > 0 && data.version.size() <= 32
+        && (data.description == null || (data.description is string && data.description.size() <= 512))
+        && (data.targetAssetClass == null || (data.targetAssetClass is string && data.targetAssetClass.size() <= 32))
+        && (data.status == null || data.status in ['ACTIVE', 'ARCHIVED', 'CANDIDATE'])
+        && (data.indicatorConfig == null || data.indicatorConfig is map)
+        && (data.ensembleWeights == null || data.ensembleWeights is map)
+        && (data.versionHistory == null || data.versionHistory is list)
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    // User Profiles Collection
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUserProfile(incoming());
+      allow update: if isOwner(userId) && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if false; // Profiles are permanent audit records
+    }
+
+    // Trade Execution Simulations Collection
+    match /simulations/{simulationId} {
+      allow get: if isSignedIn() && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(simulationId) && isValidTradeSimulation(incoming());
+      allow update: if isSignedIn() && isValidId(simulationId) && existing().userId == request.auth.uid
+        && isValidTradeSimulation(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+
+    // Decision Committee Logs Collection
+    match /decisions/{decisionId} {
+      allow get: if isSignedIn() && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(decisionId) && isValidDecisionLog(incoming());
+      allow update: if isSignedIn() && isValidId(decisionId) && existing().userId == request.auth.uid
+        && isValidDecisionLog(incoming())
+        && incoming().userId == existing().userId;
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+
+    // Quant Chat Sessions Collection
+    match /chat_sessions/{sessionId} {
+      allow get: if isSignedIn() && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(sessionId) && isValidChatSession(incoming());
+      allow update: if isSignedIn() && isValidId(sessionId) && existing().userId == request.auth.uid
+        && isValidChatSession(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+
+    // Strategy Vault Presets Collection
+    match /strategies/{strategyId} {
+      allow get: if isSignedIn() && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(strategyId) && isValidStrategyPreset(incoming());
+      allow update: if isSignedIn() && isValidId(strategyId) && existing().userId == request.auth.uid
+        && isValidStrategyPreset(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+  }
+}

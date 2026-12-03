@@ -16,7 +16,7 @@ import { BacktestAuditView } from './components/BacktestAuditView.tsx';
 import { MacroRegimeView } from './components/MacroRegimeView.tsx';
 import { AdversarialAnalystView } from './components/AdversarialAnalystView.tsx';
 import { LiveMonitorView } from './components/LiveMonitorView.tsx';
-import { Breadcrumbs } from './components/Breadcrumbs.tsx';
+import { Breadcrumbs, BreadcrumbHistoryEntry } from './components/Breadcrumbs.tsx';
 import { InteractiveChartStudio } from './components/InteractiveChartStudio.tsx';
 import { CustomAssetModal } from './components/CustomAssetModal.tsx';
 import { TradeExecutionSimulator } from './components/TradeExecutionSimulator.tsx';
@@ -27,6 +27,12 @@ import { LiveSearchIntelModal } from './components/LiveSearchIntelModal.tsx';
 import { MacroAssetDashboardView } from './components/MacroAssetDashboardView.tsx';
 import { LiveSourcesMonitorModal } from './components/LiveSourcesMonitorModal.tsx';
 import { StrategyVaultView } from './components/StrategyVaultView.tsx';
+import {
+  QuantResearchSuiteView,
+  QUANT_SUITE_TOOLS,
+  QuantToolMeta,
+} from './components/QuantResearchSuiteView.tsx';
+import { CommandPaletteModal } from './components/CommandPaletteModal.tsx';
 import { OpportunityCandidate, MacroRegimeState } from './types/market.ts';
 import { runQuantForgeUniverseScan, CURRENT_MACRO_REGIME, analyzeCustomAssetQuery } from './services/pipelineEngine.ts';
 import { auth, loginWithGoogle, logoutUser, testConnection } from './services/firebase.ts';
@@ -57,16 +63,118 @@ export default function App() {
     { symbol: 'US10Y', name: '10Y Treasury', price: 4.28, change: -0.04 },
     { symbol: 'VIX', name: 'CBOE Volatility', price: 14.85, change: -2.3 },
   ]);
-  const [activeTab, setActiveTab] = useState<string>('pipeline');
+  const [activeTab, setActiveTabState] = useState<string>('pipeline');
+  const [activeQuantTool, setActiveQuantTool] = useState<QuantToolMeta>(QUANT_SUITE_TOOLS[0]);
+  const [historyStack, setHistoryStack] = useState<BreadcrumbHistoryEntry[]>([
+    { tab: 'pipeline', symbol: 'NVDA', label: '01. Pipeline & Funnel', timestamp: Date.now() },
+  ]);
+  const [historyCursor, setHistoryCursor] = useState<number>(0);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isScanning, setIsScanning] = useState<boolean>(false);
   const [isCustomSearchOpen, setIsCustomSearchOpen] = useState<boolean>(false);
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
   const [isChatAdvisorOpen, setIsChatAdvisorOpen] = useState<boolean>(false);
   const [isSearchIntelOpen, setIsSearchIntelOpen] = useState<boolean>(false);
   const [isLiveSourcesOpen, setIsLiveSourcesOpen] = useState<boolean>(false);
   const [isRefreshingFeeds, setIsRefreshingFeeds] = useState<boolean>(false);
   const [liveData, setLiveData] = useState<LiveMultiSourceData | null>(null);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsCommandPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const TAB_LABELS: Record<string, string> = {
+    pipeline: '01. Pipeline & Funnel',
+    queue: '02. Opportunity Queue',
+    vetting: '03. Multi-Stage Vetting',
+    ensemble: '04. Ensemble Uncertainty',
+    models: '05. 32 Frontier Models',
+    technical: '06. Technical & Squeeze',
+    studio: '07. Chart Studio',
+    simulator: '08. Trade Simulator',
+    correlation: '09. Correlation Matrix',
+    catalysts: '10. Catalyst Heatmap',
+    risk: '11. Risk Evaluator',
+    backtest: '12. Walk-Forward Backtest',
+    regime: '13. Market Regime',
+    analyst: '14. Adversarial AI',
+    monitor: '15. Live Monitor',
+    'macro-terminal': '16. Macro Terminal',
+    vault: '17. Strategy Vault',
+    'quant-lab': '18. Quant Research Suite',
+  };
+
+  const pushHistory = (nextTab: string, symbol: string, tool?: QuantToolMeta) => {
+    const usedTool = tool || activeQuantTool;
+    setHistoryStack((prev) => {
+      const sliced = prev.slice(0, historyCursor + 1);
+      const top = sliced[sliced.length - 1];
+      if (
+        top &&
+        top.tab === nextTab &&
+        top.symbol === symbol &&
+        (nextTab !== 'quant-lab' || top.quantToolId === usedTool.id)
+      ) {
+        return prev;
+      }
+      const nextEntry: BreadcrumbHistoryEntry = {
+        tab: nextTab,
+        symbol,
+        quantToolId: nextTab === 'quant-lab' ? usedTool.id : undefined,
+        label:
+          nextTab === 'quant-lab'
+            ? `18. ${usedTool.number} ${usedTool.name}`
+            : TAB_LABELS[nextTab] || nextTab,
+        timestamp: Date.now(),
+      };
+      const updated = [...sliced, nextEntry].slice(-24);
+      setHistoryCursor(updated.length - 1);
+      return updated;
+    });
+  };
+
+  const setActiveTab = (nextTab: string) => {
+    setActiveTabState(nextTab);
+    pushHistory(nextTab, selectedCandidate.symbol);
+  };
+
+  const handleNavigateBack = () => {
+    if (historyCursor <= 0) return;
+    const nextIdx = historyCursor - 1;
+    const target = historyStack[nextIdx];
+    if (!target) return;
+    setHistoryCursor(nextIdx);
+    const match = candidates.find((c) => c.symbol === target.symbol);
+    if (match) setSelectedCandidate(match);
+    if (target.quantToolId) {
+      const foundTool = QUANT_SUITE_TOOLS.find((t) => t.id === target.quantToolId);
+      if (foundTool) setActiveQuantTool(foundTool);
+    }
+    setActiveTabState(target.tab);
+  };
+
+  const handleNavigateForward = () => {
+    if (historyCursor >= historyStack.length - 1) return;
+    const nextIdx = historyCursor + 1;
+    const target = historyStack[nextIdx];
+    if (!target) return;
+    setHistoryCursor(nextIdx);
+    const match = candidates.find((c) => c.symbol === target.symbol);
+    if (match) setSelectedCandidate(match);
+    if (target.quantToolId) {
+      const foundTool = QUANT_SUITE_TOOLS.find((t) => t.id === target.quantToolId);
+      if (foundTool) setActiveQuantTool(foundTool);
+    }
+    setActiveTabState(target.tab);
+  };
 
   const [decisionJournal, setDecisionJournal] = useState<Array<{
     id: string;
@@ -304,8 +412,25 @@ export default function App() {
       {/* Deep Breadcrumbs Navigation Bar */}
       <Breadcrumbs
         candidate={selectedCandidate}
+        allCandidates={candidates}
         activeTab={activeTab}
+        regime={regime}
+        activeQuantTool={activeQuantTool}
+        historyStack={historyStack}
+        historyCursor={historyCursor}
         onNavigateToTab={setActiveTab}
+        onSelectCandidate={(cand) => {
+          setSelectedCandidate(cand);
+          pushHistory(activeTab, cand.symbol);
+        }}
+        onSelectQuantTool={(tool) => {
+          setActiveQuantTool(tool);
+          setActiveTabState('quant-lab');
+          pushHistory('quant-lab', selectedCandidate.symbol, tool);
+        }}
+        onNavigateBack={handleNavigateBack}
+        onNavigateForward={handleNavigateForward}
+        onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
         onOpenCustomSearch={() => setIsCustomSearchOpen(true)}
         onOpenStudio={() => setActiveTab('studio')}
       />
@@ -454,6 +579,17 @@ export default function App() {
             }}
           />
         )}
+
+        {activeTab === 'quant-lab' && (
+          <QuantResearchSuiteView
+            candidate={selectedCandidate}
+            allCandidates={searchedCandidates}
+            regime={regime}
+            activeToolId={activeQuantTool.id}
+            onActiveToolChange={setActiveQuantTool}
+            onSelectCandidate={setSelectedCandidate}
+          />
+        )}
       </main>
 
       {/* Multi-turn Gemini Institutional Quant Chatbot */}
@@ -492,6 +628,24 @@ export default function App() {
         liveData={liveData}
         onRefresh={syncLiveFeeds}
         isRefreshing={isRefreshingFeeds}
+      />
+
+      {/* Global Cmd+K Command Palette */}
+      <CommandPaletteModal
+        isOpen={isCommandPaletteOpen}
+        onClose={() => setIsCommandPaletteOpen(false)}
+        candidates={candidates}
+        onSelectCandidate={(cand) => {
+          setSelectedCandidate(cand);
+          pushHistory(activeTab, cand.symbol);
+        }}
+        onNavigateToTab={setActiveTab}
+        onSelectQuantTool={(tool) => {
+          setActiveQuantTool(tool);
+          setActiveTabState('quant-lab');
+          pushHistory('quant-lab', selectedCandidate.symbol, tool);
+        }}
+        onOpenCustomSearch={() => setIsCustomSearchOpen(true)}
       />
     </div>
   );

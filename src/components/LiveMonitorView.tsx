@@ -308,6 +308,226 @@ export const LiveMonitorView: React.FC<LiveMonitorViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Features 17 & 18: Custom Trigger Alert Builder & Capital Gains Tax-Lot Estimator */}
+      <LiveAlertRulesAndTaxPanel candidates={candidates} selectedCandidate={selectedCandidate} />
+    </div>
+  );
+};
+
+interface AlertRule {
+  id: string;
+  symbol: string;
+  metric: 'PRICE_ABOVE' | 'PRICE_BELOW' | 'RVOL_ABOVE';
+  threshold: number;
+}
+
+const LiveAlertRulesAndTaxPanel: React.FC<{
+  candidates: OpportunityCandidate[];
+  selectedCandidate: OpportunityCandidate;
+}> = ({ candidates, selectedCandidate }) => {
+  const [rules, setRules] = useState<AlertRule[]>(() => {
+    try {
+      const saved = localStorage.getItem('quantforge_alert_rules_v1');
+      if (saved) return JSON.parse(saved);
+    } catch {
+      // fallback below
+    }
+    return [
+      { id: 'r1', symbol: selectedCandidate.symbol, metric: 'PRICE_ABOVE', threshold: +(selectedCandidate.currentPrice * 0.99).toFixed(2) },
+      { id: 'r2', symbol: 'BTC', metric: 'RVOL_ABOVE', threshold: 1.5 },
+    ];
+  });
+  const [newMetric, setNewMetric] = useState<AlertRule['metric']>('PRICE_ABOVE');
+  const [newThreshold, setNewThreshold] = useState<string>(selectedCandidate.technical.entryPrice.toString());
+
+  React.useEffect(() => {
+    try {
+      localStorage.setItem('quantforge_alert_rules_v1', JSON.stringify(rules));
+    } catch {
+      // ignore storage errors
+    }
+  }, [rules]);
+
+  // Tax Lot inputs
+  const [lotNotional, setLotNotional] = useState<number>(25000);
+  const [shortTermRate, setShortTermRate] = useState<number>(37);
+  const [longTermRate, setLongTermRate] = useState<number>(20);
+  const [washSaleCheck, setWashSaleCheck] = useState<boolean>(false);
+
+  const projectedReturnPct = selectedCandidate.ensembleForecastReturn || 8.5;
+  const grossGainUsd = (lotNotional * projectedReturnPct) / 100;
+  const stTaxUsd = (grossGainUsd * shortTermRate) / 100;
+  const ltTaxUsd = (grossGainUsd * longTermRate) / 100;
+  const taxAlphaSavedUsd = Math.max(0, stTaxUsd - ltTaxUsd);
+
+  const handleAddRule = (e: React.FormEvent) => {
+    e.preventDefault();
+    const val = parseFloat(newThreshold);
+    if (Number.isNaN(val) || val <= 0) return;
+    setRules((prev) => [
+      { id: `rule-${Date.now()}`, symbol: selectedCandidate.symbol, metric: newMetric, threshold: val },
+      ...prev,
+    ]);
+  };
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      {/* Feature 17: Live Trigger Alert Rules Builder */}
+      <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-5 space-y-4">
+        <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+          <h3 className="text-sm font-bold text-white uppercase">
+            Custom Trigger Alert Rules Engine
+          </h3>
+          <span className="text-[11px] text-cyan-300 tabular-nums">{rules.length} Active Rules</span>
+        </div>
+
+        <form onSubmit={handleAddRule} className="flex flex-wrap gap-2">
+          <span className="px-2.5 py-1.5 rounded bg-slate-950 border border-slate-800 text-white font-bold">
+            {selectedCandidate.symbol}
+          </span>
+          <select
+            value={newMetric}
+            onChange={(e) => setNewMetric(e.target.value as AlertRule['metric'])}
+            className="bg-slate-950 border border-slate-800 rounded px-2 py-1.5 text-slate-200"
+          >
+            <option value="PRICE_ABOVE">Price &ge;</option>
+            <option value="PRICE_BELOW">Price &le;</option>
+            <option value="RVOL_ABOVE">RVOL &ge;</option>
+          </select>
+          <input
+            type="number"
+            step="0.01"
+            value={newThreshold}
+            onChange={(e) => setNewThreshold(e.target.value)}
+            className="w-28 bg-slate-950 border border-slate-800 rounded px-2.5 py-1.5 text-slate-100 tabular-nums"
+          />
+          <button
+            type="submit"
+            className="px-3 py-1.5 rounded bg-cyan-600 hover:bg-cyan-500 text-white font-bold transition"
+          >
+            Add Rule
+          </button>
+        </form>
+
+        <div className="space-y-2 max-h-48 overflow-y-auto">
+          {rules.map((r) => {
+            const match = candidates.find((c) => c.symbol === r.symbol);
+            let triggered = false;
+            if (match) {
+              if (r.metric === 'PRICE_ABOVE') triggered = match.currentPrice >= r.threshold;
+              if (r.metric === 'PRICE_BELOW') triggered = match.currentPrice <= r.threshold;
+              if (r.metric === 'RVOL_ABOVE') triggered = match.relativeVolume >= r.threshold;
+            }
+            return (
+              <div
+                key={r.id}
+                className="bg-slate-950 border border-slate-800 rounded px-3 py-2 flex items-center justify-between text-[11px]"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-white">{r.symbol}</span>
+                  <span className="text-slate-400">
+                    {r.metric.replace(/_/g, ' ')} {r.threshold}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className={`font-bold ${triggered ? 'text-emerald-400' : 'text-amber-300'}`}>
+                    {triggered ? 'TRIGGERED' : 'ARMED'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setRules((prev) => prev.filter((x) => x.id !== r.id))}
+                    className="text-slate-500 hover:text-rose-400"
+                    title="Delete rule"
+                  >
+                    <XCircle className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Feature 18: Short-Term vs Long-Term Tax Lot & Wash-Sale Estimator */}
+      <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-5 space-y-4">
+        <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+          <h3 className="text-sm font-bold text-white uppercase">
+            Tax-Lot Harvest &amp; Wash-Sale Drag Estimator
+          </h3>
+          <span className="text-[11px] text-emerald-400 tabular-nums">
+            +{projectedReturnPct}% Base Forecast
+          </span>
+        </div>
+
+        <div className="grid grid-cols-3 gap-3">
+          <div>
+            <label className="text-[10px] text-slate-400 uppercase block mb-1">Lot Cost ($)</label>
+            <input
+              type="number"
+              step={1000}
+              value={lotNotional}
+              onChange={(e) => setLotNotional(Math.max(500, Number(e.target.value)))}
+              className="w-full bg-slate-950 border border-slate-800 rounded px-2 py-1 text-slate-100 tabular-nums"
+            />
+          </div>
+          <div>
+            <label className="text-[10px] text-slate-400 uppercase block mb-1">ST Rate (%)</label>
+            <input
+              type="number"
+              value={shortTermRate}
+              onChange={(e) => setShortTermRate(Math.max(0, Math.min(55, Number(e.target.value))))}
+              className="w-full bg-slate-950 border border-slate-800 rounded px-2 py-1 text-slate-100 tabular-nums"
+            />
+          </div>
+          <div>
+            <label className="text-[10px] text-slate-400 uppercase block mb-1">LT Rate (%)</label>
+            <input
+              type="number"
+              value={longTermRate}
+              onChange={(e) => setLongTermRate(Math.max(0, Math.min(40, Number(e.target.value))))}
+              className="w-full bg-slate-950 border border-slate-800 rounded px-2 py-1 text-slate-100 tabular-nums"
+            />
+          </div>
+        </div>
+
+        <label className="flex items-center gap-2 cursor-pointer text-[11px] text-slate-300">
+          <input
+            type="checkbox"
+            checked={washSaleCheck}
+            onChange={(e) => setWashSaleCheck(e.target.checked)}
+            className="accent-amber-500"
+          />
+          <span>Prior loss harvested on {selectedCandidate.symbol} within trailing 30 days (Wash-Sale Rule)</span>
+        </label>
+
+        <div className="grid grid-cols-3 gap-3 tabular-nums">
+          <div className="bg-slate-950 border border-slate-800 rounded-lg p-3">
+            <div className="text-[10px] text-slate-400 uppercase">Gross Target Gain</div>
+            <div className="text-sm font-bold text-white mt-0.5">
+              +${grossGainUsd.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+            </div>
+          </div>
+          <div className="bg-slate-950 border border-slate-800 rounded-lg p-3">
+            <div className="text-[10px] text-slate-400 uppercase">After-Tax (ST / LT)</div>
+            <div className="text-sm font-bold text-cyan-300 mt-0.5">
+              ${(grossGainUsd - stTaxUsd).toFixed(0)} / ${(grossGainUsd - ltTaxUsd).toFixed(0)}
+            </div>
+          </div>
+          <div className="bg-slate-950 border border-slate-800 rounded-lg p-3">
+            <div className="text-[10px] text-slate-400 uppercase">Holding Tax Alpha</div>
+            <div className="text-sm font-bold text-emerald-400 mt-0.5">
+              +${taxAlphaSavedUsd.toFixed(0)} saved
+            </div>
+          </div>
+        </div>
+
+        {washSaleCheck && (
+          <div className="bg-amber-950/40 border border-amber-800/70 rounded p-2.5 text-[11px] text-amber-200">
+            Wash-sale window active: deferring re-entry adds cost-basis adjustment until 31 calendar days elapse.
+          </div>
+        )}
+      </div>
     </div>
   );
 };

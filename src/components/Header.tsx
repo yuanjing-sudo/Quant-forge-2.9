@@ -24,6 +24,7 @@ import {
   Network,
   Cpu,
   FolderGit2,
+  Calculator,
 } from 'lucide-react';
 import { MacroRegimeState } from '../types/market.ts';
 
@@ -305,6 +306,7 @@ export const Header: React.FC<HeaderProps> = ({
           { id: 'monitor', label: '15. Live Monitor & Decision Log', icon: Activity },
           { id: 'macro-terminal', label: '16. Multi-Asset Macro Terminal', icon: Globe },
           { id: 'vault', label: '17. Strategy Vault & Version Control', icon: FolderGit2 },
+          { id: 'quant-lab', label: '18. Quant Research Suite (20 Tools)', icon: Calculator },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;

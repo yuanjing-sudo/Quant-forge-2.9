@@ -8,7 +8,9 @@ import {
   User 
 } from 'firebase/auth';
 import { 
+  initializeFirestore,
   getFirestore, 
+  setLogLevel,
   collection, 
   doc, 
   setDoc, 
@@ -23,9 +25,22 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-// Initialize Firebase
+// Initialize Firebase with forced long-polling for proxy/iframe reliability
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+setLogLevel('silent');
+
+export const db = (() => {
+  try {
+    return initializeFirestore(
+      app,
+      { experimentalForceLongPolling: true },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+})();
+
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 
@@ -76,14 +91,21 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   throw new Error(JSON.stringify(errInfo));
 }
 
-// Boot connection verification as strictly required by Firebase Integration Skill
+// Boot connection verification as required by Firebase Integration Skill
 export async function testConnection(): Promise<boolean> {
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('the client is offline (connection timeout)')), 7500)
+    );
+    await Promise.race([
+      getDocFromServer(doc(db, 'test', 'connection')),
+      timeoutPromise,
+    ]);
     return true;
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.warn("QuantForge Firebase client is operating offline or unconfigured.");
+    if (error instanceof Error && (error.message.includes('the client is offline') || error.message.includes('permission'))) {
+      // Operating cleanly in local-resilient mode when offline or unauthenticated
+      return false;
     }
     return false;
   }

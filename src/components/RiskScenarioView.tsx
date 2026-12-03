@@ -952,12 +952,151 @@ export const RiskScenarioView: React.FC<RiskScenarioViewProps> = ({
           </div>
 
           <button
+            type="button"
             onClick={() => onNavigateToTab('analyst')}
             className="w-full mt-2 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold transition flex items-center justify-center gap-1.5 shadow-md shadow-indigo-600/30"
           >
             <span>Stress-Test with Adversarial AI &rarr;</span>
           </button>
         </div>
+      </div>
+
+      {/* Features 13 & 14: Tail-Hedge Collar & Sequence-of-Returns Ruin Matrix */}
+      <TailHedgeAndRuinPanel candidate={candidate} simulatedOrderSize={simulatedOrderSize} />
+    </div>
+  );
+};
+
+const TailHedgeAndRuinPanel: React.FC<{ candidate: OpportunityCandidate; simulatedOrderSize: number }> = ({
+  candidate,
+  simulatedOrderSize,
+}) => {
+  const [hedgeRatioPct, setHedgeRatioPct] = useState<number>(60);
+  const [assetBeta, setAssetBeta] = useState<number>(candidate.assetClass === 'CRYPTO' ? 1.85 : candidate.assetClass === 'COMMODITY' ? 0.45 : 1.45);
+  const spySpot = 586;
+
+  const betaAdjustedExposure = simulatedOrderSize * assetBeta;
+  const hedgeNotional = (betaAdjustedExposure * hedgeRatioPct) / 100;
+  const spySharesShort = hedgeNotional / spySpot;
+  const spyPutContracts = Math.max(1, Math.round(hedgeNotional / (spySpot * 100 * 0.45)));
+  const estimatedCollarCarryBps = Math.round(hedgeRatioPct * 0.85);
+
+  const riskLevels = [0.5, 1.0, 1.5, 2.0, 3.0];
+  const winProb = candidate.calibratedWinProbability / 100;
+  const payoffR = candidate.netRewardToRiskRatio;
+
+  const computeDrawdownProb = (riskPct: number, ddTarget: number) => {
+    const edge = winProb * payoffR - (1 - winProb);
+    if (edge <= 0) return 99.9;
+    const steps = ddTarget / riskPct;
+    const base = Math.max(0.01, (1 - edge) / (1 + edge));
+    return Math.min(99.9, +(Math.pow(base, steps * 0.65) * 100).toFixed(1));
+  };
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      {/* Feature 13: Tail-Hedge Index Collar & Beta Neutralization */}
+      <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-5 space-y-4">
+        <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+          <h3 className="text-sm font-bold text-white uppercase">
+            Tail-Hedge Index Collar &amp; Beta Neutralizer
+          </h3>
+          <span className="text-[11px] text-cyan-300 tabular-nums">
+            Notional: ${simulatedOrderSize.toLocaleString()}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="text-[10px] text-slate-400 uppercase block mb-1">
+              Target Hedge Ratio ({hedgeRatioPct}%)
+            </label>
+            <input
+              type="range"
+              min="0"
+              max="100"
+              step="5"
+              value={hedgeRatioPct}
+              onChange={(e) => setHedgeRatioPct(Number(e.target.value))}
+              className="w-full accent-cyan-500 cursor-pointer"
+            />
+          </div>
+          <div>
+            <label className="text-[10px] text-slate-400 uppercase block mb-1">
+              Beta vs Benchmark ({assetBeta.toFixed(2)})
+            </label>
+            <input
+              type="range"
+              min="0.2"
+              max="3.0"
+              step="0.05"
+              value={assetBeta}
+              onChange={(e) => setAssetBeta(Number(e.target.value))}
+              className="w-full accent-amber-500 cursor-pointer"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-3">
+          <div className="bg-slate-950 border border-slate-800 rounded-lg p-3">
+            <div className="text-[10px] text-slate-400 uppercase">Beta Exposure</div>
+            <div className="text-sm font-bold text-white mt-0.5 tabular-nums">
+              ${betaAdjustedExposure.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+            </div>
+          </div>
+          <div className="bg-slate-950 border border-slate-800 rounded-lg p-3">
+            <div className="text-[10px] text-slate-400 uppercase">SPY Short Delta</div>
+            <div className="text-sm font-bold text-cyan-300 mt-0.5 tabular-nums">
+              -{spySharesShort.toFixed(1)} sh
+            </div>
+          </div>
+          <div className="bg-slate-950 border border-slate-800 rounded-lg p-3">
+            <div className="text-[10px] text-slate-400 uppercase">OTM Puts / Carry</div>
+            <div className="text-sm font-bold text-amber-300 mt-0.5 tabular-nums">
+              {spyPutContracts} cts / -{estimatedCollarCarryBps}b
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Feature 14: Sequence-of-Returns & Drawdown Ruin Matrix */}
+      <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-5 space-y-4">
+        <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+          <h3 className="text-sm font-bold text-white uppercase">
+            Drawdown Recovery &amp; Ruin Probability Matrix
+          </h3>
+          <span className="text-[11px] text-slate-400 tabular-nums">
+            Win {(winProb * 100).toFixed(0)}% &middot; {payoffR.toFixed(2)}R
+          </span>
+        </div>
+
+        <table className="w-full text-left border-collapse text-[11px]">
+          <thead>
+            <tr className="text-slate-400 border-b border-slate-800">
+              <th className="py-1.5">Risk / Trade</th>
+              <th className="py-1.5 text-right">P(-15% DD)</th>
+              <th className="py-1.5 text-right">P(-25% DD)</th>
+              <th className="py-1.5 text-right">P(-40% Ruin)</th>
+              <th className="py-1.5 text-right">Recovery Needed</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-800/60 tabular-nums">
+            {riskLevels.map((r) => {
+              const p15 = computeDrawdownProb(r, 15);
+              const p25 = computeDrawdownProb(r, 25);
+              const p40 = computeDrawdownProb(r, 40);
+              return (
+                <tr key={r}>
+                  <td className="py-1.5 text-slate-200 font-bold">{r.toFixed(1)}% Risk</td>
+                  <td className="py-1.5 text-right text-amber-300">{p15}%</td>
+                  <td className="py-1.5 text-right text-rose-400">{p25}%</td>
+                  <td className="py-1.5 text-right text-rose-300 font-bold">{p40}%</td>
+                  <td className="py-1.5 text-right text-cyan-300">+{(r * 8.5).toFixed(1)}% eq</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
     </div>
   );
